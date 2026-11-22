@@ -21,6 +21,7 @@ Mini proyecto con dos contenedores comunicados entre sí:
 │   └── Dockerfile
 ├── ci/
 │   └── verificar.py      # operación de ejemplo que ejecuta Jenkins
+├── jenkins/              # instalación repetible de Jenkins (scripts y configuración inicial)
 ├── Jenkinsfile           # pipeline de integración continua
 ├── docker-compose.yml
 ├── .env.example
@@ -140,7 +141,8 @@ El `Jenkinsfile` de la raíz define el pipeline. Jenkins consulta el repositorio
 | Construir imagen | `docker compose build --pull` |
 | Levantar contenedores | `docker compose up -d --wait` (espera a que `db` esté *healthy*) |
 | Operación de ejemplo | `docker compose exec -T app python - < ci/verificar.py`: guarda `"hola docker"` y lo consulta; **sale con código 1 si el resultado no es el esperado** y la construcción falla |
-| post (siempre) | `docker compose down -v --remove-orphans` y borra el `.env`, aunque haya fallado |
+| post failure | Imprime la etapa que falló y los últimos 50 registros de `app` y `db` |
+| post cleanup (siempre, al final) | `docker compose down -v --remove-orphans` y borra el `.env`, aunque haya fallado |
 
 Durante la construcción se usa el proyecto Compose `app_ci` y el puerto **5055** (`APP_PORT`), para no chocar con un `docker compose up` de desarrollo en el puerto 5000. Aun así, detén el entorno de desarrollo antes de construir, porque ambos usan la red `red_app`.
 
@@ -148,23 +150,36 @@ Durante la construcción se usa el proyecto Compose `app_ci` y el puerto **5055*
 
 - Windows 10 22H2 / 11, Linux o macOS con **Docker Desktop / Docker Engine** y Compose v2.
 - **Java 21** (o 25): Jenkins LTS 2.555.1 y posteriores ya no aceptan Java 17 ni 11.
-- **Jenkins LTS** (2.580.x en noviembre de 2026) y **Git** en el `PATH`.
+- **Jenkins LTS** 2.580.2 y **Git** en el `PATH`.
 - Puerto **8080** (Jenkins) y **5055** (app durante la construcción) libres.
 
-### Instalación en Windows (resumen)
+### Instalación en Windows (repetible, sin administrador)
 
-```powershell
-winget install EclipseAdoptium.Temurin.21.JDK
-winget install Git.Git
-net localgroup docker-users <TU_USUARIO> /add   # como administrador
-```
+La carpeta `jenkins/` instala Jenkins portable en `%USERPROFILE%\jenkins` y lo deja configurado:
 
-1. Descarga el instalador **Windows (LTS)** desde <https://www.jenkins.io/download/> (Jenkins no está en winget) y ejecútalo como administrador. En el asistente MSI, haz que el servicio corra con **tu cuenta de Windows** (la que está en `docker-users` y tiene Docker Desktop abierto), no con LocalSystem.
-2. Abre `http://localhost:8080`, pega la clave de `C:\ProgramData\Jenkins\.jenkins\secrets\initialAdminPassword`, instala los **plugins sugeridos** y crea el usuario administrador.
-3. *Administrar Jenkins → Credentials → System → Global → Add Credentials*: tipo **Secret file**, ID **`app-docker-env`**, archivo = tu `.env`.
-4. *Nueva tarea → Pipeline*: en **Pipeline** elige *Pipeline script from SCM*, Git, URL del repositorio, rama `*/main`, *Script Path* `Jenkinsfile`. Guarda y pulsa **Construir ahora** una vez (así Jenkins registra el disparador Poll SCM del `Jenkinsfile`).
+| Archivo | Qué hace |
+|---------|----------|
+| `instalar-jenkins.cmd` | Descarga Java 21 (Temurin), `jenkins.war` 2.580.2 (verifica su SHA-256) y los plugins de `plugins.txt` |
+| `init.groovy.d/01-seguridad.groovy` | Crea el usuario `admin` (clave aleatoria en `admin-password.txt`), desactiva el registro y el asistente |
+| `init.groovy.d/02-credencial.groovy` | Crea la credencial *Secret file* `app-docker-env` desde `app-docker.env` |
+| `init.groovy.d/03-tarea.groovy` | Crea la tarea Pipeline `app_docker` (Pipeline script from SCM → `Jenkinsfile`) |
+| `iniciar-jenkins.cmd` / `detener-jenkins.cmd` | Inician o detienen Jenkins en `http://localhost:8080` con tu usuario |
 
-En Linux: instala `openjdk-21` y Jenkins desde el repositorio oficial y ejecuta `sudo usermod -aG docker jenkins && sudo systemctl restart jenkins`. El `Jenkinsfile` usa `sh` en Linux/macOS y `bat` en Windows automáticamente.
+1. Tu usuario debe estar en `docker-users` (`net localgroup docker-users <usuario> /add` como administrador, luego cerrar sesión) y Docker Desktop debe estar abierto.
+2. Desde la raíz del repositorio:
+
+   ```bat
+   jenkins\instalar-jenkins.cmd
+   copy .env.example %USERPROFILE%\jenkinspp-docker.env
+   ```
+
+   Edita `app-docker.env` y pon una clave propia en `POSTGRES_PASSWORD`.
+3. Ejecuta `%USERPROFILE%\jenkins\iniciar-jenkins.cmd`, espera ~1 minuto, entra a `http://localhost:8080` con `admin` y la clave de `admin-password.txt`.
+4. Abre la tarea `app_docker` y pulsa **Construir ahora** una vez (registra el disparador Poll SCM). Desde ahí, cada push construye solo.
+
+Jenkins corre con tu cuenta (no como servicio), así que usa tu acceso a Docker Desktop; si reinicias el equipo, vuelve a ejecutar `iniciar-jenkins.cmd`.
+
+En Linux: instala `openjdk-21` y Jenkins desde el repositorio oficial, ejecuta `sudo usermod -aG docker jenkins && sudo systemctl restart jenkins` y crea la credencial y la tarea igual que arriba. El `Jenkinsfile` usa `sh` en Linux/macOS y `bat` en Windows automáticamente.
 
 ### Si una construcción falla
 
