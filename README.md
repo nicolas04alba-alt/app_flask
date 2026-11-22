@@ -19,6 +19,9 @@ Mini proyecto con dos contenedores comunicados entre sí:
 │   ├── app.py
 │   ├── requirements.txt
 │   └── Dockerfile
+├── ci/
+│   └── verificar.py      # operación de ejemplo que ejecuta Jenkins
+├── Jenkinsfile           # pipeline de integración continua
 ├── docker-compose.yml
 ├── .env.example
 ├── .gitignore
@@ -125,3 +128,46 @@ Los dos servicios están en una red personalizada llamada **`red_app`**. Docker 
 | `Bind for 0.0.0.0:5000 failed: port is already allocated` | Otro programa usa el puerto 5000 | Cerrar ese programa, o cambiar `"5000:5000"` por `"5001:5000"` en `docker-compose.yml` y usar `http://localhost:5001` |
 | `password authentication failed for user ...` | Se cambiaron las credenciales del `.env` después del primer arranque; el volumen guarda las credenciales antiguas | `docker compose down -v` y luego `docker compose up --build -d` (borra los datos) |
 | `error during connect ... docker daemon is not running` / `open //./pipe/docker_engine` | Docker Desktop no está iniciado | Abrir Docker Desktop, esperar a que diga *Engine running* y repetir el comando |
+
+## Integración continua con Jenkins
+
+El `Jenkinsfile` de la raíz define el pipeline. Jenkins consulta el repositorio cada ~2 minutos (**Poll SCM**) y, si hay commits nuevos, ejecuta estas etapas:
+
+| Etapa | Qué hace |
+|-------|----------|
+| Obtener código | `checkout scm` del repositorio |
+| Preparar .env | Copia el `.env` desde la credencial de Jenkins `app-docker-env` (tipo *Secret file*) |
+| Construir imagen | `docker compose build --pull` |
+| Levantar contenedores | `docker compose up -d --wait` (espera a que `db` esté *healthy*) |
+| Operación de ejemplo | `docker compose exec -T app python - < ci/verificar.py`: guarda `"hola docker"` y lo consulta; **sale con código 1 si el resultado no es el esperado** y la construcción falla |
+| post (siempre) | `docker compose down -v --remove-orphans` y borra el `.env`, aunque haya fallado |
+
+Durante la construcción se usa el proyecto Compose `app_ci` y el puerto **5055** (`APP_PORT`), para no chocar con un `docker compose up` de desarrollo en el puerto 5000. Aun así, detén el entorno de desarrollo antes de construir, porque ambos usan la red `red_app`.
+
+### Requisitos
+
+- Windows 10 22H2 / 11, Linux o macOS con **Docker Desktop / Docker Engine** y Compose v2.
+- **Java 21** (o 25): Jenkins LTS 2.555.1 y posteriores ya no aceptan Java 17 ni 11.
+- **Jenkins LTS** (2.580.x en noviembre de 2026) y **Git** en el `PATH`.
+- Puerto **8080** (Jenkins) y **5055** (app durante la construcción) libres.
+
+### Instalación en Windows (resumen)
+
+```powershell
+winget install EclipseAdoptium.Temurin.21.JDK
+winget install Git.Git
+net localgroup docker-users <TU_USUARIO> /add   # como administrador
+```
+
+1. Descarga el instalador **Windows (LTS)** desde <https://www.jenkins.io/download/> (Jenkins no está en winget) y ejecútalo como administrador. En el asistente MSI, haz que el servicio corra con **tu cuenta de Windows** (la que está en `docker-users` y tiene Docker Desktop abierto), no con LocalSystem.
+2. Abre `http://localhost:8080`, pega la clave de `C:\ProgramData\Jenkins\.jenkins\secrets\initialAdminPassword`, instala los **plugins sugeridos** y crea el usuario administrador.
+3. *Administrar Jenkins → Credentials → System → Global → Add Credentials*: tipo **Secret file**, ID **`app-docker-env`**, archivo = tu `.env`.
+4. *Nueva tarea → Pipeline*: en **Pipeline** elige *Pipeline script from SCM*, Git, URL del repositorio, rama `*/main`, *Script Path* `Jenkinsfile`. Guarda y pulsa **Construir ahora** una vez (así Jenkins registra el disparador Poll SCM del `Jenkinsfile`).
+
+En Linux: instala `openjdk-21` y Jenkins desde el repositorio oficial y ejecuta `sudo usermod -aG docker jenkins && sudo systemctl restart jenkins`. El `Jenkinsfile` usa `sh` en Linux/macOS y `bat` en Windows automáticamente.
+
+### Si una construcción falla
+
+1. Abre la construcción en rojo: el log termina con `La construcción FALLÓ en la etapa: <etapa>` y muestra los últimos registros de los contenedores.
+2. En *Operación de ejemplo*, la línea `VERIFICACION FALLIDA: ...` dice qué se esperaba y qué se obtuvo.
+3. Corrige, haz commit y push: Jenkins vuelve a construir solo en ~2 minutos.

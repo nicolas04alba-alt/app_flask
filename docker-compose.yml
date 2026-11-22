@@ -18,7 +18,7 @@ services:
     environment:
       DB_HOST: db
     ports:
-      - "5000:5000"
+      - "${APP_PORT:-5000}:5000"
     networks:
       - red_app
     depends_on:
