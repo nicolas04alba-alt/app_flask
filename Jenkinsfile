@@ -22,6 +22,7 @@ pipeline {
     }
 
     options {
+        skipDefaultCheckout()                // el código se obtiene una sola vez, en la etapa "Obtener código"
         timeout(time: 15, unit: 'MINUTES')   // una construcción colgada no bloquea la cola
         disableConcurrentBuilds()            // dos construcciones no compiten por el mismo puerto
         buildDiscarder(logRotator(numToKeepStr: '30'))
