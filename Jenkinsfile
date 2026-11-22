@@ -108,8 +108,9 @@ pipeline {
         success {
             echo 'Construcción exitosa: la operación de ejemplo dio el resultado esperado.'
         }
-        always {
-            // Se ejecuta siempre, también al fallar: retira contenedores, red y volumen
+        cleanup {
+            // Se ejecuta siempre y DESPUÉS de failure/success (always corre antes que failure,
+            // y los logs de diagnóstico saldrían vacíos): retira contenedores, red y volumen
             // para que cada construcción empiece desde cero, y borra el .env copiado.
             script {
                 if (isUnix()) {
