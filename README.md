@@ -22,6 +22,7 @@ Mini proyecto con dos contenedores comunicados entre sí:
 ├── ci/
 │   └── verificar.py      # operación de ejemplo (la usan Jenkins y los servicios en la nube)
 ├── jenkins/              # instalación repetible de Jenkins (scripts y configuración inicial)
+├── .github/workflows/ci.yml  # pipeline de GitHub Actions (nube)
 ├── Jenkinsfile           # pipeline de Jenkins (servidor propio)
 ├── .gitlab-ci.yml        # pipeline de GitLab CI/CD (nube)
 ├── docker-compose.yml
@@ -198,3 +199,11 @@ Configuración (una sola vez):
 2. La cuenta de GitLab debe estar verificada (teléfono o tarjeta) para usar los runners compartidos; si no, el pipeline falla al instante sin ejecutar jobs.
 
 El resultado se ve en **Build > Pipelines**. Si falla, el log muestra `VERIFICACION FALLIDA: ...` y los registros de los contenedores.
+
+## Integración continua en GitHub Actions
+
+El repositorio se publica también en GitHub (espejo: un mismo `git push` envía a GitLab y a GitHub). `.github/workflows/ci.yml` hace lo mismo que el Jenkinsfile en un runner `ubuntu-24.04`, que ya trae Docker y Docker Compose: construye, levanta, ejecuta `ci/verificar.py` y retira los contenedores en un paso con `if: always()`. Corre en cada push, en cada pull request y a mano (*Run workflow*).
+
+Configuración (una sola vez): **Settings > Secrets and variables > Actions > New repository secret**: `POSTGRES_PASSWORD`.
+
+El resultado se ve en la pestaña **Actions**; cada paso aparece por separado y, si falla, se muestran los registros de los contenedores.

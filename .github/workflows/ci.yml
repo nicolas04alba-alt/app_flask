@@ -1,0 +1,68 @@
+# Integración continua en GitHub Actions (servicio en la nube).
+# Hace lo mismo que el Jenkinsfile: construye la imagen, levanta los dos
+# contenedores, ejecuta la operación de ejemplo (falla si el resultado no es
+# el esperado) y retira los contenedores, incluso si un paso falla.
+#
+# Se ejecuta en cada push a cualquier rama, en cada pull request y a mano.
+# Requiere el secreto POSTGRES_PASSWORD (Settings > Secrets and variables >
+# Actions); la clave nunca se guarda en el repositorio.
+
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verificar:
+    # El runner de GitHub trae Docker y Docker Compose instalados.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      COMPOSE_PROJECT_NAME: app_ci
+      APP_PORT: "5055"
+    steps:
+      - name: Obtener código
+        uses: actions/checkout@v5
+
+      - name: Preparar .env
+        env:
+          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+        run: |
+          if [ -z "$POSTGRES_PASSWORD" ]; then
+            echo "::error::Falta el secreto POSTGRES_PASSWORD (Settings > Secrets and variables > Actions)"
+            exit 1
+          fi
+          printf 'POSTGRES_USER=usuario\nPOSTGRES_PASSWORD=%s\nPOSTGRES_DB=mensajes_db\nDB_HOST=db\n' "$POSTGRES_PASSWORD" > .env
+          docker version --format 'Docker {{.Server.Version}}'
+          docker compose version
+
+      - name: Construir imagen
+        run: docker compose build --pull
+
+      - name: Levantar contenedores
+        run: |
+          docker compose up -d --wait
+          docker compose ps
+
+      - name: Operación de ejemplo
+        # Corre dentro del contenedor app; sale con código 1 si el resultado no coincide.
+        run: docker compose exec -T app python - < ci/verificar.py
+
+      - name: Registros de los contenedores (solo si falló)
+        if: failure()
+        run: docker compose logs --no-color --tail=50 || true
+
+      - name: Retirar contenedores
+        if: always()
+        run: |
+          docker compose down -v --remove-orphans || true
+          rm -f .env
