@@ -31,7 +31,7 @@ jobs:
       APP_PORT: "5055"
     steps:
       - name: Obtener código
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Preparar .env
         env:
