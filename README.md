@@ -22,7 +22,8 @@ Mini proyecto con dos contenedores comunicados entre sí:
 ├── ci/
 │   └── verificar.py      # operación de ejemplo que ejecuta Jenkins
 ├── jenkins/              # instalación repetible de Jenkins (scripts y configuración inicial)
-├── Jenkinsfile           # pipeline de integración continua
+├── .github/workflows/ci.yml  # pipeline de GitHub Actions (nube)
+├── Jenkinsfile           # pipeline de Jenkins (servidor propio)
 ├── docker-compose.yml
 ├── .env.example
 ├── .gitignore
@@ -186,3 +187,11 @@ En Linux: instala `openjdk-21` y Jenkins desde el repositorio oficial, ejecuta `
 1. Abre la construcción en rojo: el log termina con `La construcción FALLÓ en la etapa: <etapa>` y muestra los últimos registros de los contenedores.
 2. En *Operación de ejemplo*, la línea `VERIFICACION FALLIDA: ...` dice qué se esperaba y qué se obtuvo.
 3. Corrige, haz commit y push: Jenkins vuelve a construir solo en ~2 minutos.
+
+## Integración continua en GitHub Actions
+
+El repositorio se publica también en GitHub (espejo: un mismo `git push` envía a GitLab y a GitHub). `.github/workflows/ci.yml` hace lo mismo que el Jenkinsfile en un runner `ubuntu-24.04`, que ya trae Docker y Docker Compose: construye, levanta, ejecuta `ci/verificar.py` y retira los contenedores en un paso con `if: always()`. Corre en cada push, en cada pull request y a mano (*Run workflow*).
+
+Configuración (una sola vez): **Settings > Secrets and variables > Actions > New repository secret**: `POSTGRES_PASSWORD`.
+
+El resultado se ve en la pestaña **Actions**; cada paso aparece por separado y, si falla, se muestran los registros de los contenedores.
