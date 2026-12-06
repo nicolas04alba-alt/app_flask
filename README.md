@@ -20,9 +20,10 @@ Mini proyecto con dos contenedores comunicados entre sí:
 │   ├── requirements.txt
 │   └── Dockerfile
 ├── ci/
-│   └── verificar.py      # operación de ejemplo que ejecuta Jenkins
+│   └── verificar.py      # operación de ejemplo (la usan Jenkins y los servicios en la nube)
 ├── jenkins/              # instalación repetible de Jenkins (scripts y configuración inicial)
-├── Jenkinsfile           # pipeline de integración continua
+├── Jenkinsfile           # pipeline de Jenkins (servidor propio)
+├── .gitlab-ci.yml        # pipeline de GitLab CI/CD (nube)
 ├── docker-compose.yml
 ├── .env.example
 ├── .gitignore
@@ -186,3 +187,14 @@ En Linux: instala `openjdk-21` y Jenkins desde el repositorio oficial, ejecuta `
 1. Abre la construcción en rojo: el log termina con `La construcción FALLÓ en la etapa: <etapa>` y muestra los últimos registros de los contenedores.
 2. En *Operación de ejemplo*, la línea `VERIFICACION FALLIDA: ...` dice qué se esperaba y qué se obtuvo.
 3. Corrige, haz commit y push: Jenkins vuelve a construir solo en ~2 minutos.
+
+## Integración continua en GitLab CI/CD
+
+`.gitlab-ci.yml` hace lo mismo que el Jenkinsfile en los runners compartidos de GitLab: construye la imagen, levanta los dos contenedores con Docker-in-Docker (`docker:27-dind`), ejecuta `ci/verificar.py` y retira los contenedores en `after_script` (también si falla). Corre en cada push a cualquier rama y en cada merge request.
+
+Configuración (una sola vez):
+
+1. **Settings > CI/CD > Variables > Add variable**: `POSTGRES_PASSWORD`, *Masked*, sin *Protect variable* (para que llegue a ramas no protegidas).
+2. La cuenta de GitLab debe estar verificada (teléfono o tarjeta) para usar los runners compartidos; si no, el pipeline falla al instante sin ejecutar jobs.
+
+El resultado se ve en **Build > Pipelines**. Si falla, el log muestra `VERIFICACION FALLIDA: ...` y los registros de los contenedores.
