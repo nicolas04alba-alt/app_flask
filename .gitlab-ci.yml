@@ -22,8 +22,7 @@ verificar:
   # El runner compartido de GitLab no trae Docker: se usa Docker-in-Docker.
   image: docker:27
   services:
-    - name: docker:27-dind
-      alias: docker
+    - docker:27-dind          # GitLab le da el alias "docker" automáticamente
   variables:
     DOCKER_HOST: tcp://docker:2375
     DOCKER_TLS_CERTDIR: ""
