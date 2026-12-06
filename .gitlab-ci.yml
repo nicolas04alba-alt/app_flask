@@ -1,0 +1,59 @@
+# Integración continua en GitLab CI/CD (servicio en la nube).
+# Hace lo mismo que el Jenkinsfile: construye la imagen, levanta los dos
+# contenedores, ejecuta la operación de ejemplo (falla si el resultado no es
+# el esperado) y retira los contenedores, incluso si una etapa falla.
+#
+# Se ejecuta en cada push a cualquier rama y en cada merge request.
+# Requiere la variable de CI/CD POSTGRES_PASSWORD (Settings > CI/CD > Variables,
+# enmascarada); la clave nunca se guarda en el repositorio.
+
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
+      when: never               # evita pipelines duplicados (push + merge request)
+    - if: $CI_COMMIT_BRANCH
+
+stages:
+  - verificar
+
+verificar:
+  stage: verificar
+  # El runner compartido de GitLab no trae Docker: se usa Docker-in-Docker.
+  image: docker:27
+  services:
+    - name: docker:27-dind
+      alias: docker
+  variables:
+    DOCKER_HOST: tcp://docker:2375
+    DOCKER_TLS_CERTDIR: ""
+    COMPOSE_PROJECT_NAME: app_ci
+    APP_PORT: "5055"
+  timeout: 15 minutes
+  before_script:
+    - docker version
+    - docker compose version
+    # Preparar .env con la clave guardada en GitLab (variable enmascarada).
+    - |
+      if [ -z "$POSTGRES_PASSWORD" ]; then
+        echo "Falta la variable de CI/CD POSTGRES_PASSWORD (Settings > CI/CD > Variables)"
+        exit 1
+      fi
+    - printf 'POSTGRES_USER=usuario\nPOSTGRES_PASSWORD=%s\nPOSTGRES_DB=mensajes_db\nDB_HOST=db\n' "$POSTGRES_PASSWORD" > .env
+  script:
+    # Construir imagen
+    - docker compose build --pull
+    # Levantar contenedores (--wait espera a que db esté healthy y app en ejecución)
+    - docker compose up -d --wait
+    - docker compose ps
+    # Operación de ejemplo: corre dentro del contenedor app; sale con código 1 si no coincide
+    - docker compose exec -T app python - < ci/verificar.py
+  after_script:
+    # Se ejecuta siempre. Si el job falló, muestra los registros para diagnosticar.
+    - |
+      if [ "$CI_JOB_STATUS" = "failed" ]; then
+        echo "La construcción FALLÓ; registros de los contenedores:"
+        docker compose logs --no-color --tail=50 || true
+      fi
+    - docker compose down -v --remove-orphans || true
+    - rm -f .env
