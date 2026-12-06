@@ -38,7 +38,7 @@ def crear_mensaje():
         cur.execute("INSERT INTO mensajes (texto) VALUES (%s) RETURNING id", (texto,))
         nuevo_id = cur.fetchone()[0]
     conn.close()
-    return jsonify({"id": nuevo_id, "texto": texto}), 201
+    return jsonify({"id": nuevo_id, "texto": texto}), 200
 
 
 @app.get("/mensajes")
